@@ -115,6 +115,17 @@ source .venv/bin/activate
 
 The editable installation makes imports from `chladni_eigenmodes` available to scripts and notebooks. In VS Code, select `.venv/bin/python` as the Python interpreter. The repository also includes Pylance configuration in `.vscode/settings.json` for the `chladni_eigenmodes/src` source root.
 
+### Notebook version control
+
+Notebook outputs and execution counts are stripped before notebooks are stored in Git. This keeps code and Markdown changes reviewable while allowing outputs to remain visible in the local notebook. Set up the filter once in the repository:
+
+```bash
+uv pip install --python .venv/bin/python nbstripout nbdime
+nbstripout --install --attributes
+```
+
+Use `nbdime diff path/to/notebook.ipynb` for notebook-aware diffs. Notebooks with intentionally published outputs should be kept outside the `*.ipynb` filter or handled separately.
+
 ---
 
 ## How to Run
