@@ -7,7 +7,10 @@ import matplotlib.tri as mtri
 import matplotlib
 from pathlib import Path
 
-from fem_utils import load_fem_solution_hdf5, load_skfem_mesh_from_hdf5
+from chladni_eigenmodes.fem_utils import (
+    load_fem_solution_hdf5,
+    load_skfem_mesh_from_hdf5,
+)
 
 
 def extract_zero_loops(points, triangles, u, level=0.0):

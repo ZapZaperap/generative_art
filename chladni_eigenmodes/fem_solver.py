@@ -6,7 +6,11 @@ import numpy as np
 from skfem import MeshTri, Basis, ElementTriP1, asm, condense
 from skfem.models.poisson import laplace, mass
 
-from fem_utils import meshio_to_points_triangles, hdf5_filename_for_source, save_fem_solution_hdf5
+from chladni_eigenmodes.fem_utils import (
+    meshio_to_points_triangles,
+    hdf5_filename_for_source,
+    save_fem_solution_hdf5,
+)
 
 
 def solve_fem(m, n_modes, verbose=False):

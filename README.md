@@ -98,15 +98,22 @@ README.md                      # Project overview and instructions
 
 ---
 
-## Installation (Reusable Code)
+## Installation
 
-To install the reusable Python code in `src/` (e.g., for use in your own scripts or notebooks), run:
+The project uses a `src/` layout for the reusable `chladni_eigenmodes` package. From the repository root, create a virtual environment and install the project in editable mode:
 
 ```bash
-pip install -e .
+uv venv
+uv pip install --python .venv/bin/python -e .
 ```
 
-This will install the `chladni_eigenmodes` package in editable mode.
+If the environment already exists, only the second command is needed. Activate it before running scripts:
+
+```bash
+source .venv/bin/activate
+```
+
+The editable installation makes imports from `chladni_eigenmodes` available to scripts and notebooks. In VS Code, select `.venv/bin/python` as the Python interpreter. The repository also includes Pylance configuration in `.vscode/settings.json` for the `chladni_eigenmodes/src` source root.
 
 ---
 
@@ -139,13 +146,13 @@ See `chladni_eigenmodes/README.md` for details and usage.
 ### Text to Gmsh
 
 ```bash
-python text_to_gmsh.py "HELLO" --x-scale 0.90 --underline --output output/hello.geo
+python -m chladni_eigenmodes.text_to_gmsh "HELLO" --x-scale 0.90 --underline --output chladni_eigenmodes/output/hello.geo
 ```
 
 Optionally generate a mesh if `gmsh` is installed:
 
 ```bash
-python text_to_gmsh.py "HELLO" --x-scale 0.90 --underline --output output/hello.geo --mesh
+python -m chladni_eigenmodes.text_to_gmsh "HELLO" --x-scale 0.90 --underline --output chladni_eigenmodes/output/hello.geo --mesh
 ```
 
 ---
