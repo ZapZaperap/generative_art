@@ -1,4 +1,5 @@
 import h5py
+import matplotlib
 import numpy as np
 import meshio
 import tempfile
@@ -100,11 +101,267 @@ def load_fem_solution_hdf5(filename):
     }
 
 
+def track_eigenmode_by_derivative(
+    eigenvalues,
+    initial_mode,
+    time=None,
+    max_index_step=1,
+    energy_gap_tolerance=None,
+    overlaps=None,
+):
+    """Track an eigenvalue branch using its local derivative.
+
+    Parameters
+    ----------
+    eigenvalues : array-like, shape (n_times, n_modes)
+        Eigenvalues at each time, with modes ordered by the eigensolver at each
+        time independently.
+    initial_mode : int
+        Mode index to follow at the first time step.
+    time : array-like, optional
+        Time coordinates. Uniform unit spacing is used when omitted.
+    max_index_step : int, optional
+        Maximum index change allowed between neighboring time steps. The
+        default considers the current mode and its adjacent modes.
+    energy_gap_tolerance : float, optional
+        Maximum absolute energy gap for considering a neighboring mode as a
+        crossing candidate. The current mode is always retained as a candidate.
+        ``None`` disables this guard.
+    overlaps : array-like, shape (n_times - 1, n_modes, n_modes), optional
+        Absolute overlaps between modes in consecutive frames. Entry
+        ``overlaps[t, i, j]`` compares mode ``i`` at time ``t`` with mode ``j``
+        at time ``t + 1``. When supplied, overlap is the primary decision
+        criterion among close-gap candidates and the derivative is the
+        tie-breaker.
+
+    Returns
+    -------
+    numpy.ndarray
+        Integer mode index selected at every time step.
+
+    Notes
+    -----
+    At each step, only neighboring candidates with a sufficiently small energy
+    gap are considered. If overlaps are supplied, the candidate most similar
+    to the previously selected eigenmode is chosen. The local derivative is
+    used as a tie-breaker and as a fallback when overlaps are unavailable. The
+    derivative is taken in the forward evolution direction; this avoids a
+    centered-difference derivative becoming zero exactly at a sampled
+    crossing. This follows a branch through a crossing by continuity of its
+    local slope, rather than by keeping the eigensolver's instantaneous index
+    fixed. A crossing exactly between two samples cannot be resolved from
+    eigenvalues alone when the local slopes are identical.
+    Ties retain the current index when possible.
+    """
+    values = np.asarray(eigenvalues, dtype=float)
+    if values.ndim != 2:
+        raise ValueError("eigenvalues must be a two-dimensional array")
+    n_times, n_modes = values.shape
+    if n_times == 0 or n_modes == 0:
+        raise ValueError("eigenvalues must contain at least one time and one mode")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("eigenvalues must contain only finite values")
+    if not isinstance(initial_mode, (int, np.integer)):
+        raise TypeError("initial_mode must be an integer")
+    if not 0 <= initial_mode < n_modes:
+        raise ValueError(f"initial_mode must be between 0 and {n_modes - 1}")
+    if not isinstance(max_index_step, (int, np.integer)) or max_index_step < 1:
+        raise ValueError("max_index_step must be a positive integer")
+    if energy_gap_tolerance is not None and energy_gap_tolerance < 0:
+        raise ValueError("energy_gap_tolerance must be non-negative")
+
+    if time is None:
+        time_values = np.arange(n_times, dtype=float)
+    else:
+        time_values = np.asarray(time, dtype=float)
+        if time_values.ndim != 1 or len(time_values) != n_times:
+            raise ValueError("time must have one entry for each time step")
+        if not np.all(np.isfinite(time_values)) or np.any(np.diff(time_values) <= 0):
+            raise ValueError("time must be finite and strictly increasing")
+
+    derivatives = np.empty_like(values)
+    if n_times == 1:
+        derivatives[0] = 0.0
+    else:
+        time_deltas = np.diff(time_values)
+        derivatives[:-1] = np.diff(values, axis=0) / time_deltas[:, None]
+        derivatives[-1] = derivatives[-2]
+
+    if overlaps is not None:
+        overlap_values = np.asarray(overlaps, dtype=float)
+        expected_shape = (max(0, n_times - 1), n_modes, n_modes)
+        if overlap_values.shape != expected_shape:
+            raise ValueError(f"overlaps must have shape {expected_shape}")
+        if not np.all(np.isfinite(overlap_values)):
+            raise ValueError("overlaps must contain only finite values")
+    else:
+        overlap_values = None
+
+    tracked = np.empty(n_times, dtype=int)
+    tracked[0] = initial_mode
+    previous_derivative = derivatives[0, initial_mode]
+
+    for step in range(1, n_times):
+        current = tracked[step - 1]
+        lower = max(0, current - max_index_step)
+        upper = min(n_modes, current + max_index_step + 1)
+        candidates = np.arange(lower, upper, dtype=int)
+        # Put the current index first so exact derivative ties are stable.
+        candidates = np.concatenate(([current], candidates[candidates != current]))
+
+        if energy_gap_tolerance is not None:
+            gaps = np.abs(values[step, candidates] - values[step, current])
+            candidates = candidates[gaps <= energy_gap_tolerance]
+
+        derivative_error = np.abs(derivatives[step, candidates] - previous_derivative)
+        if overlap_values is not None and len(candidates) > 1:
+            similarity = overlap_values[step - 1, current, candidates]
+            best_similarity = np.max(similarity)
+            tied = candidates[np.isclose(similarity, best_similarity, rtol=1e-10, atol=1e-12)]
+            selected = int(tied[np.argmin(np.abs(derivatives[step, tied] - previous_derivative))])
+        else:
+            selected = int(candidates[np.argmin(derivative_error)])
+        tracked[step] = selected
+        previous_derivative = derivatives[step, selected]
+
+    return tracked
+
+
+def eigenmode_overlap_matrix(
+    previous_points,
+    previous_triangles,
+    previous_eigenvectors,
+    current_points,
+    current_eigenvectors,
+):
+    """Estimate absolute eigenmode overlaps between two FEM meshes.
+
+    The previous-frame eigenmodes are linearly interpolated at current-frame
+    mesh points that lie in the previous domain. The resulting normalized dot
+    products are useful for matching modes across independently remeshed FEM
+    solutions. The returned matrix has shape ``(previous_modes, current_modes)``.
+    """
+    old_points = np.asarray(previous_points)
+    old_triangles = np.asarray(previous_triangles)
+    old_vectors = np.asarray(previous_eigenvectors)
+    new_points = np.asarray(current_points)
+    new_vectors = np.asarray(current_eigenvectors)
+    if old_vectors.ndim != 2 or new_vectors.ndim != 2:
+        raise ValueError("eigenvectors must have shape (n_modes, n_points)")
+    if old_vectors.shape[1] != len(old_points) or new_vectors.shape[1] != len(new_points):
+        raise ValueError("eigenvector point dimensions must match mesh points")
+
+    interpolated = []
+    valid = np.ones(len(new_points), dtype=bool)
+    old_triangulation = tri.Triangulation(
+        old_points[:, 0], old_points[:, 1], old_triangles
+    )
+    for vector in old_vectors:
+        values = tri.LinearTriInterpolator(old_triangulation, vector)(
+            new_points[:, 0], new_points[:, 1]
+        )
+        valid &= ~np.ma.getmaskarray(values)
+        interpolated.append(np.ma.filled(values, np.nan))
+
+    if not np.any(valid):
+        return np.zeros((len(old_vectors), len(new_vectors)))
+
+    old_sampled = np.asarray(interpolated)[:, valid]
+    new_sampled = new_vectors[:, valid]
+    old_norms = np.linalg.norm(old_sampled, axis=1)
+    new_norms = np.linalg.norm(new_sampled, axis=1)
+    denominator = old_norms[:, None] * new_norms[None, :]
+    overlaps = np.zeros((len(old_vectors), len(new_vectors)))
+    nonzero = denominator > 0
+    overlaps[nonzero] = np.abs(old_sampled @ new_sampled.T)[nonzero] / denominator[nonzero]
+    return overlaps
+
+
 def load_skfem_mesh_from_hdf5(filename):
     data = load_fem_solution_hdf5(filename)
     points = np.ascontiguousarray(data["points"].T)
     triangles = np.ascontiguousarray(data["triangles"].T)
     return MeshTri(points, triangles)
+
+
+def plot_eigenmode_on_axes(
+    ax,
+    mesh,
+    eigenvectors,
+    mode_indices,
+    show_zero_contours=True,
+    cmap_name="YlGn",
+    scale=None,
+):
+    """Render one eigenmode or a sum of modes on an existing Matplotlib axis.
+
+    This is the shared renderer used by the static plotter and evolution movie
+    tools. The axis is cleared by the caller, allowing the function to be used
+    repeatedly for animation frames.
+    """
+    points, triangles = mesh_to_points_triangles(mesh)
+    if isinstance(mode_indices, int):
+        u = eigenvectors[mode_indices, :]
+    else:
+        u = np.sum(eigenvectors[mode_indices], axis=0)
+
+    triangulation = tri.Triangulation(points[:, 0], points[:, 1], triangles)
+    cmap = matplotlib.colormaps[cmap_name]
+    diverging_cmaps = {
+        "RdBu", "RdYlBu", "PiYG", "PRGn", "BrBG", "PuOr", "RdGy",
+        "RdYlGn", "Spectral", "coolwarm", "bwr", "seismic",
+    }
+
+    value_scale = np.percentile(np.abs(u), 99.5)
+    if value_scale == 0:
+        value_scale = 1.0
+
+    if cmap_name in diverging_cmaps:
+        compression = 0.02 if scale is None else scale
+        u_plot = np.arcsinh(u / (compression * value_scale))
+        plot_limit = np.percentile(np.abs(u_plot), 99.5)
+        if plot_limit == 0:
+            plot_limit = 1.0
+        ax.tricontourf(
+            triangulation,
+            u_plot,
+            levels=100,
+            cmap=cmap,
+            vmin=-plot_limit,
+            vmax=plot_limit,
+        )
+    else:
+        compression = 0.05 if scale is None else scale
+        amplitude_plot = np.arcsinh(np.abs(u) / (compression * value_scale))
+        plot_limit = np.percentile(amplitude_plot, 99.5)
+        if plot_limit == 0:
+            plot_limit = 1.0
+        ax.tricontourf(
+            triangulation,
+            amplitude_plot,
+            levels=100,
+            cmap=cmap,
+            vmin=0.0,
+            vmax=plot_limit,
+        )
+
+    if show_zero_contours and np.min(u) <= -1e-5 and np.max(u) >= 1e-5:
+        ax.tricontour(
+            triangulation,
+            u,
+            levels=[-1e-5, 1e-5],
+            colors=[cmap(1.0)],
+            linewidths=1.0,
+        )
+
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    xmin, xmax = points[:, 0].min(), points[:, 0].max()
+    ymin, ymax = points[:, 1].min(), points[:, 1].max()
+    margin = 0.01 * max(xmax - xmin, ymax - ymin)
+    ax.set_xlim(xmin - margin, xmax + margin)
+    ax.set_ylim(ymin - margin, ymax + margin)
+    return u
 
 def plot_mesh(m, lines=True, triangles=True, points=True):
     """

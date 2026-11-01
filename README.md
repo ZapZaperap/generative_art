@@ -68,7 +68,11 @@ lines are drawn.
 
 ### Chladni Eigenmodes
 
-Generate random shapes with a random hole, triangulate the shape, solve the FEM Laplace problem and visualize a given eigenmode.
+Generate random shapes with a random hole, evolve them through validated
+deformations, solve the FEM Laplace problem, and visualize or track eigenmodes
+through the resulting spectrum. See
+[`chladni_eigenmodes/README.md`](chladni_eigenmodes/README.md) for the complete
+workflow, including batch FEM solving and evolution movies.
 
 <p float="left">
   <img src="chladni_eigenmodes/output/mode_17.png" width="300"/>
@@ -88,7 +92,7 @@ Generate random shapes with a random hole, triangulate the shape, solve the FEM 
 angular_random_walk/           # Geometric random walk pattern scripts and outputs
 magnetic_pendulum/             # Magnetic pendulum simulation and visualization
 polygon_folding/               # Polygon folding/unfolding scripts and outputs
-chladni_eigenmodes/            # FEM eigenmode solver, random shape generator, outputs
+  chladni_eigenmodes/            # FEM solver, shape evolution, tracking, outputs
   src/chladni_eigenmodes/    # Reusable Python package (installable)
   output/                    # Meshes and simulation results
 pyproject.toml                 # Project metadata and dependencies
