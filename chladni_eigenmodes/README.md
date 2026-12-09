@@ -1,14 +1,83 @@
 # FEM Eigenmode Solver
 
-This directory contains scripts and a reusable Python package for generating random shapes with holes and solving finite element eigenmode problems:
+This directory contains scripts and a reusable Python package for generating random shapes and solving finite element eigenmode problems:
 
 ## Structure
 
-- `random_shape.py`: Generate randomized shapes with holes and triangulate them using Gmsh.
+- `random_shape.py`: Generate randomized shapes with a central hole by default, or solid shapes when requested, and triangulate them using Gmsh.
 - `fem_solver.py`: Load a mesh file, solve the FEM eigenvalue problem, and save the eigenvalues and eigenvectors to HDF5.
 - `fem_plot.py`: Load an HDF5 FEM result and render one mode or a range of modes.
+- `fem_evolution_movie.py`: Render eigenmode evolution and track a mode through close crossings.
+- `fem_transient_movie.py`: Simulate a moving point-driven membrane and animate cycle-averaged RMS displacement.
+- `quasistatic_response/`: Independently evaluate the complex harmonic steady-state response at every trajectory point.
+- `dynamic_envelope/`: Integrate the first-order complex modal envelope with history-dependent dynamics.
+- `full_modal_dynamics/`: Entry point for the existing second-order modal dynamics implementation.
+- `spectral_reconstruction/`: Reconstruct a font glyph from the Laplace eigenmodes of a random domain.
 - `src/chladni_eigenmodes/`: Reusable Python package with utilities for mesh handling, FEM, and text-to-geometry conversion.
 - `output/`: Contains generated meshes and simulation results.
+
+The three harmonic-response experiments share the reusable FEM and trajectory
+code in `src/chladni_eigenmodes/`. Their mathematical distinction is:
+
+* **Quasistatic response:** each frame uses the instantaneous complex
+  steady-state formula, so changing the point has no memory.
+* **Dynamic envelope:** each complex modal amplitude is integrated using the
+  specified first-order equation, so amplitudes build up, persist and relax.
+* **Full modal dynamics:** the existing second-order real oscillator model is
+  integrated and can optionally be visualized with cycle-averaged RMS fields.
+
+All three use the Laplace membrane eigenproblem, mass-normalized eigenvectors,
+P1 barycentric interpolation for arbitrary point-force positions, and the same
+trajectory conventions. The first two visualize `|U|` directly; they do not
+perform numerical RMS averaging. These are finite-mode generative-art models,
+not bending-plate or granular-sand simulations. In particular, the envelope
+model is the requested approximation obtained by neglecting the second
+derivative of the complex envelope and may be unstable for some unusual
+parameter combinations.
+
+### Harmonic-response subprojects
+
+Run the scripts from this directory after installing the project in editable
+mode. Both new models accept `--trajectory stationary`, `line`, or `ellipse`,
+with `--start`/`--end` or `--center`/`--radii` respectively. The trajectory is
+validated against the actual FEM triangles, so points outside the domain raise
+an error.
+
+```bash
+python quasistatic_response/quasistatic_movie.py output/generative_art_fem.h5 \
+  --n-modes 30 --drive-mode 10 --trajectory ellipse \
+  --center 1.4 0.25 --radii 0.05 0.03 \
+  --output quasistatic_response/output/quasistatic.mp4
+
+python dynamic_envelope/dynamic_envelope_movie.py output/generative_art_fem.h5 \
+  --n-modes 30 --drive-mode 10 --trajectory ellipse \
+  --center 1.4 0.25 --radii 0.05 0.03 \
+  --output dynamic_envelope/output/envelope.mp4
+
+python full_modal_dynamics/fem_transient_movie.py output/generative_art_fem.h5 \
+  --n-modes 30 --drive-mode 5 --total-time 20 \
+  --output full_modal_dynamics/output/transient_rms.mp4
+```
+
+Use `.gif` instead of `.mp4` for the two new entry points when GIF output is
+preferred. Useful controls include `--damping`, `--force-amplitude`,
+`--drive-frequency`, `--movement-start`, `--movement-duration`, `--samples`,
+`--integration-dt`, `--fps`, `--color-scale`, and `--gamma`. Custom Python
+callables with the interface `path(t) -> (x, y)` can use the shared functions
+`quasistatic_amplitudes` and `integrate_envelope` directly.
+
+### Spectral letter reconstruction
+
+The spectral reconstruction experiment generates a new random FEM domain,
+creates a filled glyph target from a font, projects its signed-distance field
+onto the mass-normalized FEM eigenmodes, and animates the progressive zero
+contour reconstruction. See [spectral_reconstruction/README.md](spectral_reconstruction/README.md).
+
+```bash
+python spectral_reconstruction/main.py \
+  --letter S --seed 42 --n-modes 120 \
+  --mode-counts 5,10,20,40,80,120 --modes-per-frame 5
+```
 
 ## Setup
 
@@ -25,7 +94,7 @@ The editable installation is required because the scripts import utilities from 
 ## Scripts
 
 ### 1. `random_shape.py`
-Generates randomized shapes with holes and triangulates them using Gmsh.
+Generates solid randomized shapes and triangulates them using Gmsh.
 
 **Usage:**
 ```bash
@@ -34,14 +103,14 @@ python random_shape.py
 
 **Features:**
 - Generates smooth random outer boundaries using Fourier harmonics
-- Creates random inner holes with validation to ensure they're properly contained
+- Creates a central hole by default; pass `with_hole=False` for a solid surface
 - Triangulates the geometry using Gmsh
 - Saves mesh to `output/random_shape.msh`
 - Optional visualization of the generated mesh
 
 **Customization:**
 The `generate_random_shape_mesh()` function accepts parameters for:
-- Outer/inner curve properties (radius, harmonics, noise strength)
+- Outer and optional inner curve properties (radius, harmonics, noise strength)
 - Mesh resolution
 - Random seeds for reproducibility
 - Output file path
@@ -52,6 +121,18 @@ correlated random walk in Fourier-coefficient space. The evolution has no
 destination shape, so it is not an interpolation between two configurations.
 Each internal substep is checked with Shapely and requires a clearance between
 the hole and outer boundary before it is accepted.
+
+### Internal letter potentials
+
+The internal-potential and vibration-field generators accept
+`--potential-profile outline_gaussian` (the backward-compatible default) or
+`--potential-profile filled_plateau`. The first applies a Gaussian tube around
+the glyph outline. The second uses a signed-distance field of the filled font
+region and a smooth error-function transition, approaching `kappa` inside the
+glyph and zero outside. `sigma` is the boundary transition width; narrow
+strokes are not renormalized. Font counters and disconnected components are
+preserved. Existing single-stroke S/C experiments use a narrow buffered region
+for the filled profile.
 
 **Usage:**
 ```bash
@@ -169,6 +250,56 @@ axis. Use `--time-step` to assign a physical time interval to each frame,
 `--fps` and `--dpi` for movie output, and `--no-zero-contours` to suppress
 nodal-line overlays.
 
+### 6. `fem_transient_movie.py`
+
+Simulates a fixed FEM membrane driven by a harmonic point force. The modal
+coordinates satisfy damped Laplace-membrane oscillator equations and are
+integrated with `scipy.integrate.solve_ivp`. FEM eigenvectors are verified and
+mass-normalized, and the point force is evaluated using P1 barycentric
+interpolation inside the containing triangle. Trajectory points outside the
+domain or inside a hole cause a clear error.
+
+The animation displays cycle-averaged RMS displacement rather than the rapid
+carrier oscillation. Averaging is performed on the high-resolution modal
+solution and retains cross terms between modes. At the beginning and end of
+the simulation, the centered averaging window is clipped to the available
+time interval and normalized by its actual duration.
+
+Example with an initially stationary point, followed by a short line motion and
+continued forcing:
+
+```bash
+python fem_transient_movie.py output/generative_art_fem.h5 \
+  --n-modes 30 --drive-mode 5 \
+  --trajectory line --start 1.38 0.252 --end 1.40 0.252 \
+  --movement-start 4 --movement-duration 8 --total-time 20 \
+  --output output/transient_rms.mp4
+```
+
+Use an output filename ending in `.gif` for GIF export. Built-in trajectories
+are `stationary`, `line`, and `ellipse` (a circle is an ellipse with equal
+radii). The reusable API in `src/chladni_eigenmodes/transient_dynamics.py`
+also accepts an arbitrary Python callable `path(t) -> (x, y)`.
+
+Important options:
+- `--n-modes`: Number of retained modes (typically 20–40 for an exploratory run)
+- `--drive-mode`: Zero-based mode used to choose the default drive frequency
+- `--drive-frequency`: Driving angular frequency; defaults to the selected mode frequency
+- `--wave-speed`: Membrane wave speed
+- `--damping`: Shared modal damping coefficient
+- `--force-amplitude`: Harmonic point-force amplitude
+- `--total-time`: Total simulated time
+- `--integration-dt`: Maximum numerical integration step; otherwise derived from `--samples-per-cycle`
+- `--window-cycles`: RMS averaging-window length in drive cycles
+- `--color-scale`: `linear`, `gamma`, or `log` visualization scaling
+- `--frames` and `--fps`: Animation sampling and playback settings, independent of integration resolution
+
+This is a linear Laplace membrane model, not a biharmonic bending-plate
+model. The response is truncated to the retained modes, uses modal damping,
+and treats the point force as an idealized spatial delta load. The RMS field is
+a visualization of vibration intensity and is not a sand-particle dynamics
+model.
+
 **`fem_solver.py` arguments:**
 - `mesh_file`: Path to one mesh file (.msh); omit this when using `--mesh-dir`
 - `--mesh-dir`: Directory containing meshes for batch processing
@@ -216,6 +347,13 @@ nodal-line overlays.
 3. Plot one or more modes from the saved result:
    ```bash
    python fem_plot.py output/random_shape_fem.h5 --mode 10
+   ```
+
+4. Run transient point-excitation dynamics:
+   ```bash
+   python fem_transient_movie.py output/random_shape_fem.h5 \
+     --n-modes 30 --drive-mode 5 --total-time 20 \
+     --output output/transient_rms.mp4
    ```
 
 ## Dependencies
