@@ -1,5 +1,5 @@
 """
-Standalone script to generate randomized shapes with holes and triangulate them.
+Standalone script to generate randomized shapes and triangulate them.
 Outputs a mesh file that can be used for FEM analysis.
 """
 
@@ -61,35 +61,16 @@ def random_wobbly_curve(
 
 
 def curve_is_inside(inner_pts_xy, outer_pts_xy, margin=0.0):
-    """
-    Check if inner curve is completely inside outer curve.
-
-    Parameters
-    ----------
-    inner_pts_xy : ndarray, shape (n, 2)
-        Points on inner curve
-    outer_pts_xy : ndarray, shape (m, 2)
-        Points on outer curve
-    margin : float, optional
-        Additional margin to check
-
-    Returns
-    -------
-    is_inside : bool
-    """
+    """Return whether an inner curve lies inside an outer curve."""
     outer_path = Path(outer_pts_xy)
-
     if not outer_path.contains_points(inner_pts_xy).all():
         return False
 
     if margin > 0:
-        # crude but useful: also check slightly inflated inner points
         center = inner_pts_xy.mean(axis=0)
         directions = inner_pts_xy - center
         norms = np.linalg.norm(directions, axis=1)
-
         inflated = inner_pts_xy + margin * directions / norms[:, None]
-
         if not outer_path.contains_points(inflated).all():
             return False
 
@@ -125,19 +106,23 @@ def generate_random_shape_mesh(
     outer_noise_strength=0.25,
     outer_n_points=200,
     outer_lc=0.08,
+    with_hole=True,
     inner_hole_min_radius=0.25,
     inner_hole_max_radius=0.40,
     inner_n_harmonics=5,
     inner_noise_strength=0.18,
     inner_n_points=150,
     inner_lc=0.05,
-    mesh_char_length=0.03,
     max_attempts=1000,
+    mesh_char_length=0.03,
     seed=None,
     show_plot=False,
 ):
     """
-    Generate a random shape with a hole and triangulate it using gmsh.
+    Generate a random shape and triangulate it using gmsh.
+
+    By default the domain includes the original randomly perturbed central
+    hole. Set ``with_hole=False`` to generate a solid domain.
 
     Parameters
     ----------
@@ -153,22 +138,16 @@ def generate_random_shape_mesh(
         Number of points on outer curve
     outer_lc : float
         Characteristic length for outer curve
-    inner_hole_min_radius : float
-        Minimum radius for inner hole
-    inner_hole_max_radius : float
-        Maximum radius for inner hole
-    inner_n_harmonics : int
-        Number of harmonics for inner hole
-    inner_noise_strength : float
-        Noise strength for inner hole
-    inner_n_points : int
-        Number of points on inner hole curve
-    inner_lc : float
-        Characteristic length for inner hole
+    with_hole : bool
+        Whether to add a randomly perturbed central hole
+    inner_hole_min_radius, inner_hole_max_radius : float
+        Minimum and maximum radius for the optional hole
+    inner_n_harmonics, inner_noise_strength, inner_n_points, inner_lc
+        Shape and mesh parameters for the optional hole
+    max_attempts : int
+        Maximum attempts to generate a valid optional hole
     mesh_char_length : float
         Characteristic mesh length
-    max_attempts : int
-        Maximum attempts to generate valid inner hole
     seed : int, optional
         Random seed
     show_plot : bool
@@ -182,7 +161,7 @@ def generate_random_shape_mesh(
 
     # Initialize gmsh
     gmsh.initialize()
-    gmsh.model.add("random_shape_with_hole")
+    gmsh.model.add("random_shape")
     occ = gmsh.model.occ
 
     # Generate outer curve
@@ -200,37 +179,34 @@ def generate_random_shape_mesh(
     outer_curve = occ.addBSpline(outer_pts)
     outer_loop = occ.addCurveLoop([outer_curve])
 
-    # Generate inner hole with validation
-    rng = np.random.default_rng(seed)
+    loops = [outer_loop]
+    if with_hole:
+        rng = np.random.default_rng(seed)
+        for _ in range(max_attempts):
+            hole_center = rng.uniform(-0.2, 0.2, size=2)
+            hole_radius = rng.uniform(inner_hole_min_radius, inner_hole_max_radius)
+            inner_pts_xy = random_wobbly_curve(
+                center=hole_center,
+                r_mean=hole_radius,
+                n_harmonics=inner_n_harmonics,
+                noise_strength=inner_noise_strength,
+                n_points=inner_n_points,
+                seed=rng.integers(1_000_000_000),
+            )
+            if curve_is_inside(inner_pts_xy, outer_pts_xy, margin=0.03):
+                break
+        else:
+            gmsh.finalize()
+            raise RuntimeError(
+                f"Could not generate a valid inner hole after {max_attempts} attempts."
+            )
 
-    for attempt in range(max_attempts):
-        hole_center = rng.uniform(-0.2, 0.2, size=2)
-        hole_radius = rng.uniform(inner_hole_min_radius, inner_hole_max_radius)
+        inner_pts = [occ.addPoint(x, y, 0.0, inner_lc) for x, y in inner_pts_xy]
+        inner_pts.append(inner_pts[0])
+        inner_curve = occ.addBSpline(inner_pts)
+        loops.append(occ.addCurveLoop([inner_curve]))
 
-        inner_pts_xy = random_wobbly_curve(
-            center=hole_center,
-            r_mean=hole_radius,
-            n_harmonics=inner_n_harmonics,
-            noise_strength=inner_noise_strength,
-            n_points=inner_n_points,
-            seed=rng.integers(1_000_000_000),
-        )
-
-        if curve_is_inside(inner_pts_xy, outer_pts_xy, margin=0.03):
-            break
-    else:
-        gmsh.finalize()
-        raise RuntimeError(
-            f"Could not generate a valid inner hole after {max_attempts} attempts."
-        )
-
-    inner_pts = [occ.addPoint(x, y, 0.0, inner_lc) for x, y in inner_pts_xy]
-    inner_pts.append(inner_pts[0])
-    inner_curve = occ.addBSpline(inner_pts)
-    inner_loop = occ.addCurveLoop([inner_curve])
-
-    # Create surface with hole
-    surface = occ.addPlaneSurface([outer_loop, inner_loop])
+    surface = occ.addPlaneSurface(loops)
     occ.synchronize()
 
     # Mesh settings
@@ -241,7 +217,7 @@ def generate_random_shape_mesh(
     gmsh.model.mesh.generate(2)
 
     # Save mesh
-    gmsh.write(output_path)
+    gmsh.write(str(output_path))
     gmsh.finalize()
 
     # Read mesh with meshio

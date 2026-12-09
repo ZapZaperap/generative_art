@@ -123,7 +123,8 @@ def solve_mesh_directory(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Solve FEM eigenvalue problems for one mesh or a mesh directory."
+        description="Solve FEM eigenvalue problems for one mesh or a mesh directory.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
         "mesh_file",

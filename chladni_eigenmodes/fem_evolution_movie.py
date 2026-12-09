@@ -277,7 +277,8 @@ def create_movie(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Create an MP4 movie and eigenenergy plot from FEM result files."
+        description="Create an MP4 movie and eigenenergy plot from FEM result files.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("results_dir", type=Path, help="Directory containing *_fem.h5 files")
     parser.add_argument("--pattern", default="*_fem.h5", help="Result filename glob")
@@ -309,7 +310,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dpi", type=int, default=140, help="Movie resolution")
     parser.add_argument("--colormap", default="YlGn", help="Matplotlib colormap")
     parser.add_argument("--scale", type=float, default=None, help="Arcsinh compression scale")
-    parser.add_argument("--no-zero-contours", action="store_true")
+    parser.add_argument("--no-zero-contours", action="store_true", help="Hide zero contours on the field plot")
     args = parser.parse_args()
 
     try:

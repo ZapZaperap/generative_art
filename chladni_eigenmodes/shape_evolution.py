@@ -330,7 +330,7 @@ def evolve(args: argparse.Namespace) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument(
         "--motion-mode",
         choices=("random-walk", "harmonic"),
@@ -340,7 +340,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=100, help="Number of mesh files to write.")
     parser.add_argument("--speed", type=float, default=0.08, help="Random-walk amplitude per output step (positive; ignored in harmonic mode).")
     parser.add_argument("--substeps", type=int, default=4, help="Internal accepted steps per output step.")
-    parser.add_argument("--output-dir", type=Path, default=Path("output/shape_evolution"))
+    parser.add_argument("--output-dir", type=Path, default=Path("output/shape_evolution"), help="Directory for generated meshes")
     parser.add_argument(
         "--video",
         type=Path,
@@ -349,11 +349,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--video-fps", type=int, default=24, help="Frames per second for --video.")
     parser.add_argument("--video-dpi", type=int, default=120, help="Resolution of --video frames.")
-    parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--outer-radius", type=float, default=1.0)
-    parser.add_argument("--inner-radius", type=float, default=0.32)
-    parser.add_argument("--outer-harmonics", type=int, default=7)
-    parser.add_argument("--inner-harmonics", type=int, default=5)
+    parser.add_argument("--seed", type=int, default=None, help="Random seed; omit for nondeterministic evolution")
+    parser.add_argument("--outer-radius", type=float, default=1.0, help="Mean radius of the outer boundary")
+    parser.add_argument("--inner-radius", type=float, default=0.32, help="Mean radius of the inner curve")
+    parser.add_argument("--outer-harmonics", type=int, default=7, help="Fourier harmonics for the outer boundary")
+    parser.add_argument("--inner-harmonics", type=int, default=5, help="Fourier harmonics for the inner curve")
     parser.add_argument(
         "--harmonic-cycles",
         type=float,
@@ -368,11 +368,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--outer-fraction", type=float, default=0.60, help="Minimum outer radius as a fraction of its mean radius.")
     parser.add_argument("--inner-fraction", type=float, default=0.60, help="Minimum inner radius as a fraction of its mean radius.")
-    parser.add_argument("--curve-points", type=int, default=320)
+    parser.add_argument("--curve-points", type=int, default=320, help="Samples used for each generated curve")
     parser.add_argument("--clearance", type=float, default=0.025, help="Required geometric gap between the curves.")
-    parser.add_argument("--boundary-lc", type=float, default=0.04)
-    parser.add_argument("--mesh-size", type=float, default=0.035)
-    parser.add_argument("--max-retries", type=int, default=100)
+    parser.add_argument("--boundary-lc", type=float, default=0.04, help="Gmsh boundary characteristic length")
+    parser.add_argument("--mesh-size", type=float, default=0.035, help="Gmsh interior characteristic length")
+    parser.add_argument("--max-retries", type=int, default=100, help="Maximum attempts to generate a valid shape")
     args = parser.parse_args()
     if args.steps < 1 or args.speed <= 0 or args.substeps < 1:
         parser.error("--steps, --speed, and --substeps must be positive")

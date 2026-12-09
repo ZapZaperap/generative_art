@@ -51,7 +51,10 @@ def plot_eigenmode(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Plot a saved FEM eigenmode from HDF5 mode data.")
+    parser = argparse.ArgumentParser(
+        description="Plot a saved FEM eigenmode from HDF5 mode data.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
     parser.add_argument("hdf5_file", help="Path to the saved FEM HDF5 file")
     parser.add_argument("--mode", default="0", help="Mode index or range (e.g., '5' or '900:940') to plot (default: 0)")
     parser.add_argument("--scale", type=float, default=None, help="Scale factor for arcsinh compression (smaller = more amplification). Defaults: 0.02 for diverging, 0.05 for others")
