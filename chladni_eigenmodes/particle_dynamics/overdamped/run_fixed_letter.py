@@ -19,7 +19,12 @@ from vibration_fields.generate import generate_static_field  # noqa: E402
 from particle_dynamics.overdamped.model import ParticleParameters, simulate  # noqa: E402
 from particle_dynamics.overdamped.profiling import profile_simulation  # noqa: E402
 from particle_dynamics.overdamped.visualize import render_movie  # noqa: E402
-from experiment_config import add_params_json_argument, parse_args_with_params  # noqa: E402
+from experiment_config import (  # noqa: E402
+    add_params_json_argument,
+    parameter_output_path,
+    parse_args_with_params,
+    replay_output_path,
+)
 
 
 def main() -> None:
@@ -60,6 +65,14 @@ def main() -> None:
     parser.add_argument("--force-normalization", choices=("none", "integral", "l2"), default="none", help="Driving-force normalization")
     parser.add_argument("--mesh-size", type=float, default=0.05, help="Gmsh characteristic mesh size")
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="Output directory")
+    parser.add_argument("--field-file", type=Path, default=None,
+                        help="Generated vibration-field path; inferred from --json-params when omitted")
+    parser.add_argument("--trajectory-file", type=Path, default=None,
+                        help="Trajectory output path; inferred from --json-params when omitted")
+    parser.add_argument("--movie-file", type=Path, default=None,
+                        help="Movie output path; inferred from --json-params when omitted")
+    parser.add_argument("--parameter-file", type=Path, default=None,
+                        help="Parameter JSON output path; never overwrites the input JSON")
     parser.add_argument("--fps", type=int, default=12, help="Movie playback frame rate")
     parser.add_argument("--trails", action="store_true",
                         help="Render full particle trajectories as trails")
@@ -78,9 +91,13 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     run_id = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
     stem = f"{run_id}_fixed_{args.letter}_particles_{args.interaction}_{args.boundary_condition}_{args.force_profile}"
-    field_path = args.output_dir / (
-        f"{run_id}_fixed_{args.letter}_vibration_field_{args.boundary_condition}_"
-        f"{args.force_profile}.h5"
+    field_path = (
+        args.field_file
+        or replay_output_path(args.params_json, "_vibration_field.h5")
+        or args.output_dir / (
+            f"{run_id}_fixed_{args.letter}_vibration_field_{args.boundary_condition}_"
+            f"{args.force_profile}.h5"
+        )
     )
 
     def report(step: str, message: str, started: float) -> None:
@@ -130,7 +147,11 @@ def main() -> None:
         noise_seed=args.noise_seed,
         boundary_confinement=args.boundary_confinement,
     )
-    trajectory_path = args.output_dir / f"{stem}_trajectories.h5"
+    trajectory_path = (
+        args.trajectory_file
+        or replay_output_path(args.params_json, "_trajectories.h5")
+        or args.output_dir / f"{stem}_trajectories.h5"
+    )
     simulation_started = time.perf_counter()
     print("[2/3] Simulating particle trajectories", flush=True)
     if args.profile:
@@ -148,22 +169,32 @@ def main() -> None:
     report("2/3", f"particle simulation complete: {trajectory}", simulation_started)
     render_started = time.perf_counter()
     print(f"[3/3] Rendering MP4 (trails={'on' if args.trails else 'off'})", flush=True)
+    movie_path = (
+        args.movie_file
+        or replay_output_path(args.params_json, ".mp4")
+        or args.output_dir / f"{stem}.mp4"
+    )
     movie = render_movie(
-        generated_field, trajectory, args.output_dir / f"{stem}.mp4",
+        generated_field, trajectory, movie_path,
         fps=args.fps, trails=args.trails, progress=True,
         per_frame_color_scale=args.per_frame_color_scale,
         color_scale=args.color_scale,
     )
     report("3/3", f"movie rendering complete: {movie}", render_started)
-    parameter_path = args.output_dir / f"{stem}_params.json"
-    parameter_path.write_text(json.dumps({
-        **vars(args),
-        **parameters.__dict__,
-        "field_file": str(generated_field),
-        "trajectory_file": str(trajectory),
-        "movie_file": str(movie),
-    }, default=str, indent=2, sort_keys=True) + "\n")
-    print(f"Saved parameters: {parameter_path}", flush=True)
+    parameter_path = parameter_output_path(
+        args.params_json,
+        args.output_dir / f"{stem}_params.json",
+        args.parameter_file,
+    )
+    if parameter_path is not None:
+        parameter_path.write_text(json.dumps({
+            **vars(args),
+            **parameters.__dict__,
+            "field_file": str(generated_field),
+            "trajectory_file": str(trajectory),
+            "movie_file": str(movie),
+        }, default=str, indent=2, sort_keys=True) + "\n")
+        print(f"Saved parameters: {parameter_path}", flush=True)
     print(f"Total experiment time: {time.perf_counter() - total_started:.1f}s", flush=True)
 
 

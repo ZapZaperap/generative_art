@@ -21,7 +21,12 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from random_shape import generate_random_shape_mesh  # noqa: E402
-from experiment_config import add_params_json_argument, parse_args_with_params  # noqa: E402
+from experiment_config import (  # noqa: E402
+    add_params_json_argument,
+    parameter_output_path,
+    parse_args_with_params,
+    replay_output_path,
+)
 from chladni_eigenmodes.fem_utils import meshio_to_points_triangles  # noqa: E402
 from spectral_reconstruction.stroke_utils import single_stroke_letter  # noqa: E402
 from internal_potential.solver import (  # noqa: E402
@@ -71,6 +76,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--force-normalization", choices=("none", "integral", "l2"), default="none",
                         help="Normalization applied to the driving force")
     parser.add_argument("--output-dir", type=Path, default=Path("internal_potential/output"), help="Output directory")
+    parser.add_argument("--output", "--output-file", dest="output_file", type=Path, default=None,
+                        help="Output image/movie path; inferred from --json-params when omitted")
     parser.add_argument("--fps", type=int, default=12, help="Frame rate for morph movies")
     parser.add_argument("--dpi", type=int, default=140, help="Output image/movie resolution")
     parser.add_argument("--show-curve", action=argparse.BooleanOptionalAction, default=False, help="Draw the target letter curve")
@@ -177,7 +184,7 @@ def _timestamp() -> tuple[str, str]:
     return now.strftime("%Y-%m-%d_%H-%M-%S"), now.isoformat()
 
 
-def _write_run_parameters(args, run_id: str, started_at: str, output_path: Path) -> Path:
+def _write_run_parameters(args, run_id: str, started_at: str, output_path: Path) -> Path | None:
     parameters = {
         key: str(value) if isinstance(value, Path) else value
         for key, value in vars(args).items()
@@ -189,7 +196,11 @@ def _write_run_parameters(args, run_id: str, started_at: str, output_path: Path)
             "output_file": str(output_path),
         }
     )
-    parameter_path = output_path.with_name(f"{output_path.stem}_params.json")
+    parameter_path = parameter_output_path(
+        args.params_json, output_path.with_name(f"{output_path.stem}_params.json")
+    )
+    if parameter_path is None:
+        return None
     parameter_path.write_text(json.dumps(parameters, indent=2, sort_keys=True) + "\n")
     return parameter_path
 
@@ -226,7 +237,11 @@ def main() -> None:
 
     prefix = f"internal_potential_{args.model}_{args.potential_profile}_{args.boundary_condition}_{args.force_profile}_"
     if not args.morph_to:
-        path = args.output_dir / f"{run_id}_{prefix}static_{args.letter}.png"
+        path = (
+            args.output_file
+            or replay_output_path(args.params_json, ".png")
+            or args.output_dir / f"{run_id}_{prefix}static_{args.letter}.png"
+        )
         figure, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
         _plot_field(
             axis, triangulation, fields[0], labels[0], curve_a, args.show_curve,
@@ -236,10 +251,15 @@ def main() -> None:
         plt.close(figure)
         parameter_path = _write_run_parameters(args, run_id, started_at, path)
         print(f"Saved {path}")
-        print(f"Saved {parameter_path}")
+        if parameter_path is not None:
+            print(f"Saved {parameter_path}")
         return
 
-    path = args.output_dir / f"{run_id}_{prefix}morph_{args.letter}_to_{args.morph_to}.mp4"
+    path = (
+        args.output_file
+        or replay_output_path(args.params_json, ".mp4")
+        or args.output_dir / f"{run_id}_{prefix}morph_{args.letter}_to_{args.morph_to}.mp4"
+    )
     figure, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
 
     def draw(frame: int) -> None:
@@ -256,7 +276,8 @@ def main() -> None:
     plt.close(figure)
     parameter_path = _write_run_parameters(args, run_id, started_at, path)
     print(f"Saved {path}")
-    print(f"Saved {parameter_path}")
+    if parameter_path is not None:
+        print(f"Saved {parameter_path}")
 
 
 if __name__ == "__main__":

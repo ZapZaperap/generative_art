@@ -61,9 +61,16 @@ python particle_dynamics/overdamped/simulate.py \
 ```
 
 The simulation writes a `_params.json` sidecar. Pass it back with
-`--params-json PATH` to rerun the configuration; explicit command-line values
-take precedence. This also supplies the positional field path, so the field
-argument can be omitted when it is present in the saved JSON.
+`--params-json PATH` (or `--json-params PATH`) to rerun the configuration;
+explicit command-line values take precedence. This also supplies the
+positional field path, so the field argument can be omitted when it is present
+in the saved JSON. When replaying a saved run, its `trajectory_file` and
+`movie_file` paths are reused, so those outputs are overwritten instead of
+creating new timestamped files. If either is absent, its path is inferred from
+the input JSON name and directory. The input JSON is never overwritten; run
+metadata is not written during replay unless `--parameter-file` is explicitly
+supplied. Use `--trajectory-file`, `--movie-file`, or `--parameter-file` to
+override these paths.
 
 To visualize convergence from a random initial configuration toward the
 low-intensity structure of a fixed `S`, use:
@@ -88,6 +95,19 @@ one Matplotlib line artist per particle.
 The fixed-letter command also accepts the field forcing options
 `--force-profile {point,gaussian,uniform}`, `--force-x`, `--force-y`,
 `--force-sigma`, `--force-amplitude`, and `--force-normalization`.
+
+Particle trails are enabled with `--trails`. By default they retain the full
+history. To render only a fading recent history, set
+`--trail-duration SECONDS`; segments older than that duration are removed from
+the rendered collection. `--trail-alpha`, `--trail-width`, and
+`--trail-fade-power` control the maximum opacity, line width, and opacity
+falloff respectively. For example:
+
+```bash
+python particle_dynamics/overdamped/simulate.py \
+  --json-params particle_dynamics/overdamped/output/noninteraction_exp_03.json \
+  --trails --trail-duration 5 --trail-fade-power 1.5
+```
 
 It also accepts `--noise-model {none,brownian}`,
 `--diffusion-coefficient`, and `--noise-seed`. For example, to compare

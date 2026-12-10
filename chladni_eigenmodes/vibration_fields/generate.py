@@ -18,7 +18,12 @@ if str(PROJECT_DIR) not in sys.path:
 
 from random_shape import generate_random_shape_mesh  # noqa: E402
 from chladni_eigenmodes.fem_utils import meshio_to_points_triangles  # noqa: E402
-from experiment_config import add_params_json_argument, parse_args_with_params  # noqa: E402
+from experiment_config import (  # noqa: E402
+    add_params_json_argument,
+    parameter_output_path,
+    parse_args_with_params,
+    replay_output_path,
+)
 from internal_potential.solver import (  # noqa: E402
     assemble_curve_potential,
     assemble_force,
@@ -99,7 +104,7 @@ def generate_field(args: argparse.Namespace) -> Path:
     output_dir = args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
     run_id = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
-    output = args.output or output_dir / (
+    output = args.output or replay_output_path(args.params_json, ".h5") or output_dir / (
         f"{run_id}_vibration_field_{args.letter_s}_to_{args.letter_c}_"
         f"{getattr(args, 'potential_profile', 'outline_gaussian')}_"
         f"{getattr(args, 'boundary_condition', 'dirichlet')}.h5"
@@ -177,14 +182,19 @@ def generate_field(args: argparse.Namespace) -> Path:
                 sys.stdout.flush()
         if verbose and progress_is_tty:
             print(flush=True)
-    parameter_path = output.with_name(f"{output.stem}_params.json")
-    parameter_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+    parameter_path = parameter_output_path(
+        args.params_json, output.with_name(f"{output.stem}_params.json")
+    )
+    if parameter_path is not None:
+        parameter_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
     report(f"saved field: {output}")
-    report(f"saved parameters: {parameter_path}")
+    if parameter_path is not None:
+        report(f"saved parameters: {parameter_path}")
     report(f"total field-generation time: {time.perf_counter() - started:.1f}s")
     if not verbose:
         print(f"Saved {output}")
-        print(f"Saved {parameter_path}")
+        if parameter_path is not None:
+            print(f"Saved {parameter_path}")
     return output
 
 
