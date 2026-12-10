@@ -19,7 +19,12 @@ OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 from particle_dynamics.overdamped.model import ParticleParameters, simulate
 from particle_dynamics.overdamped.profiling import profile_simulation
 from particle_dynamics.overdamped.visualize import render_movie
-from experiment_config import add_params_json_argument, parse_args_with_params
+from experiment_config import (
+    add_params_json_argument,
+    parameter_output_path,
+    parse_args_with_params,
+    replay_output_path,
+)
 
 
 def main() -> None:
@@ -51,12 +56,26 @@ def main() -> None:
     parser.add_argument("--output-interval", type=float, default=0.1, help="Time between stored particle frames")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for particle initialization")
     parser.add_argument("--fps", type=int, default=18, help="Movie playback frame rate")
+    parser.add_argument("--trajectory-file", type=Path, default=None,
+                        help="Trajectory output path; defaults to a timestamped path")
+    parser.add_argument("--movie-file", type=Path, default=None,
+                        help="Movie output path; defaults to a timestamped path")
+    parser.add_argument("--parameter-file", type=Path, default=None,
+                        help="Parameter JSON output path; defaults to a timestamped path")
     parser.add_argument("--plain-background", action="store_true", help="Omit the vibration-field background")
     parser.add_argument("--per-frame-color-scale", action=argparse.BooleanOptionalAction, default=False,
                         help="Scale the vibration-field colorbar independently for each animation frame")
     parser.add_argument("--color-scale", choices=("linear", "log"), default="linear",
                         help="Colorbar scale for the vibration-field background")
     parser.add_argument("--trails", action="store_true", help="Render particle trails")
+    parser.add_argument("--trail-duration", type=float, default=None,
+                        help="Visible trail age in seconds; omit for the full history")
+    parser.add_argument("--trail-alpha", type=float, default=0.12,
+                        help="Maximum trail opacity")
+    parser.add_argument("--trail-width", type=float, default=0.4,
+                        help="Trail line width")
+    parser.add_argument("--trail-fade-power", type=float, default=1.0,
+                        help="Trail opacity falloff power over trail duration")
     parser.add_argument("--profile", action="store_true",
                         help="Profile only particle integration with cProfile")
     add_params_json_argument(parser)
@@ -83,8 +102,13 @@ def main() -> None:
         boundary_confinement=args.boundary_confinement,
     )
     initial_positions = None if args.initial_positions is None else np.load(args.initial_positions)
+    trajectory_path = (
+        args.trajectory_file
+        or replay_output_path(args.params_json, "_trajectories.h5")
+        or args.output_dir / f"{stem}_trajectories.h5"
+    )
     simulation_args = (
-        args.field, parameters, args.output_dir / f"{stem}_trajectories.h5",
+        args.field, parameters, trajectory_path,
         initial_positions,
     )
     if args.profile:
@@ -95,18 +119,33 @@ def main() -> None:
         print(f"Saved profile report: {report_path}")
     else:
         trajectory = simulate(*simulation_args, progress=True)
-    movie = render_movie(args.field, trajectory, args.output_dir / f"{stem}.mp4",
+    movie_path = (
+        args.movie_file
+        or replay_output_path(args.params_json, ".mp4")
+        or args.output_dir / f"{stem}.mp4"
+    )
+    movie = render_movie(args.field, trajectory, movie_path,
                          fps=args.fps, plain_background=args.plain_background,
                          trails=args.trails, progress=True,
                          per_frame_color_scale=args.per_frame_color_scale,
-                         color_scale=args.color_scale)
-    parameter_path = args.output_dir / f"{stem}_params.json"
-    parameter_path.write_text(json.dumps({**vars(args), **parameters.__dict__,
-                                          "field": str(args.field), "trajectory_file": str(trajectory),
-                                          "movie_file": str(movie)}, default=str, indent=2, sort_keys=True) + "\n")
+                         color_scale=args.color_scale,
+                         trail_duration=args.trail_duration,
+                         trail_alpha=args.trail_alpha,
+                         trail_width=args.trail_width,
+                         trail_fade_power=args.trail_fade_power)
+    parameter_path = parameter_output_path(
+        args.params_json,
+        args.output_dir / f"{stem}_params.json",
+        args.parameter_file,
+    )
+    if parameter_path is not None:
+        parameter_path.write_text(json.dumps({**vars(args), **parameters.__dict__,
+                                              "field": str(args.field), "trajectory_file": str(trajectory),
+                                              "movie_file": str(movie)}, default=str, indent=2, sort_keys=True) + "\n")
     print(f"Saved {trajectory}")
     print(f"Saved {movie}")
-    print(f"Saved {parameter_path}")
+    if parameter_path is not None:
+        print(f"Saved {parameter_path}")
 
 
 if __name__ == "__main__":

@@ -19,15 +19,49 @@ from vibration_fields.evaluator import VibrationField
 def render_movie(field_path: str | Path, trajectory_path: str | Path, output_path: str | Path,
                  fps: int = 12, plain_background: bool = False, trails: bool = False,
                  progress: bool = False, per_frame_color_scale: bool = False,
-                 color_scale: str = "linear") -> Path:
+                 color_scale: str = "linear", trail_duration: float | None = None,
+                 trail_alpha: float = 0.12, trail_width: float = 0.4,
+                 trail_fade_power: float = 1.0) -> Path:
     if color_scale not in {"linear", "log"}:
         raise ValueError("color_scale must be 'linear' or 'log'")
+    if trail_duration is not None and (trail_duration <= 0.0 or not np.isfinite(trail_duration)):
+        raise ValueError("trail_duration must be positive when specified")
+    if not 0.0 <= trail_alpha <= 1.0 or not np.isfinite(trail_alpha):
+        raise ValueError("trail_alpha must be finite and between zero and one")
+    if trail_width < 0.0 or not np.isfinite(trail_width):
+        raise ValueError("trail_width must be finite and non-negative")
+    if trail_fade_power <= 0.0 or not np.isfinite(trail_fade_power):
+        raise ValueError("trail_fade_power must be finite and positive")
 
     def make_normalization(frame_values: np.ndarray) -> colors.Normalize:
         vmax = max(float(np.max(frame_values)), np.finfo(float).eps)
         if color_scale == "log":
             return colors.LogNorm(vmin=max(vmax * 1e-6, np.finfo(float).tiny), vmax=vmax)
         return colors.Normalize(vmin=0.0, vmax=vmax)
+
+    def trail_geometry(
+        positions: np.ndarray, times: np.ndarray, frame: int,
+    ) -> tuple[list[np.ndarray], np.ndarray | None]:
+        """Return visible trail paths and optional per-segment fade colors."""
+        current_time = float(times[frame])
+        if trail_duration is None:
+            start = 0
+        else:
+            # Exclude segments at or older than the cutoff, not merely hide them.
+            start = int(np.searchsorted(times, current_time - trail_duration, side="right"))
+        if frame <= start:
+            return [], None
+        if trail_duration is None:
+            return [positions[:frame + 1, particle, :] for particle in range(positions.shape[1])], None
+
+        segment_starts = positions[start:frame]
+        segment_ends = positions[start + 1:frame + 1]
+        segments = np.stack((segment_starts, segment_ends), axis=2).reshape(-1, 2, 2)
+        ages = np.repeat(current_time - times[start + 1:frame + 1], positions.shape[1])
+        fade = np.clip(1.0 - ages / trail_duration, 0.0, 1.0) ** trail_fade_power
+        trail_colors = np.ones((len(segments), 4), dtype=float)
+        trail_colors[:, 3] = trail_alpha * fade
+        return list(segments), trail_colors
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -64,7 +98,7 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                     triangulation, field.vertex_values(float(times[0])),
                     cmap=color_map, norm=normalization, shading="flat",
                 )
-            trail_artist = LineCollection([], colors="white", alpha=0.12, linewidths=0.4)
+            trail_artist = LineCollection([], linewidths=trail_width)
             if trails:
                 axis.add_collection(trail_artist)
             particle_artist = axis.scatter(
@@ -83,8 +117,11 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                     colorbar.update_normal(plt.cm.ScalarMappable(norm=normalization, cmap=color_map))
             if static_scene:
                 if trails:
-                    segments = [positions[:frame + 1, particle, :] for particle in range(positions.shape[1])]
+                    segments, trail_colors = trail_geometry(positions, times, frame)
                     trail_artist.set_segments(segments)
+                    trail_artist.set_color(
+                        (1.0, 1.0, 1.0, trail_alpha) if trail_colors is None else trail_colors
+                    )
                 particle_artist.set_offsets(positions[frame])
             else:
                 axis.clear()
@@ -94,9 +131,11 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                         cmap=color_map, norm=normalization, shading="flat",
                     )
                 if trails:
-                    segments = [positions[:frame + 1, particle, :] for particle in range(positions.shape[1])]
+                    segments, trail_colors = trail_geometry(positions, times, frame)
                     axis.add_collection(LineCollection(
-                        segments, colors="white", alpha=0.12, linewidths=0.4,
+                        segments,
+                        colors=(1.0, 1.0, 1.0, trail_alpha) if trail_colors is None else trail_colors,
+                        linewidths=trail_width,
                     ))
                 axis.scatter(
                     positions[frame, :, 0], positions[frame, :, 1],
