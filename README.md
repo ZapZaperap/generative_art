@@ -13,6 +13,7 @@ This repository focuses on:
 * Geometric transformations (arcs, lattices)
 * Physics-inspired simulations (magnetic pendulum attractors)
 * Finite element eigenmode solvers for random shapes
+* Text-morphing vibration fields and overdamped particle dynamics
 * Polygon folding and geometric animations
 
 ---
@@ -83,21 +84,36 @@ workflow, including batch FEM solving and evolution movies.
   <img src="chladni_eigenmodes/output/mode_64.png" width="300"/>
 </p>
 
+### Chladni Text Morph and Particle Dynamics
+
+<p float="left">
+  <img src="chladni_eigenmodes/examples/generative_art_particle_morph/generative_art_particle_morph.webp" width="420"/>
+</p>
+
+Text glyphs are imprinted as internal potentials in a finite-element vibration
+field, which can be held or morphed over time. An overdamped particle
+simulation then responds to either a fixed field or the generated timeline.
+See [`chladni_eigenmodes/README.md`](chladni_eigenmodes/README.md) for the
+overview and the lower-level READMEs for field generation, static potentials,
+particle dynamics, and the
+[reproducible example](chladni_eigenmodes/examples/generative_art_particle_morph/README.md).
+
 ---
 
 
 ## Project Structure
 
 ```bash
-angular_random_walk/           # Geometric random walk pattern scripts and outputs
-magnetic_pendulum/             # Magnetic pendulum simulation and visualization
-polygon_folding/               # Polygon folding/unfolding scripts and outputs
-  chladni_eigenmodes/            # FEM solver, shape evolution, tracking, outputs
-  src/chladni_eigenmodes/    # Reusable Python package (installable)
-  output/                    # Meshes and simulation results
-pyproject.toml                 # Project metadata and dependencies
-requirements.txt               # Core Python dependencies
-README.md                      # Project overview and instructions
+angular_random_walk/            # Geometric random walk scripts and outputs
+magnetic_pendulum/              # Magnetic pendulum simulation and visualization
+polygon_folding/                # Polygon folding and geometric animations
+chladni_eigenmodes/             # FEM, vibration fields, particle dynamics
+  examples/                     # Curated, reproducible project examples
+  src/chladni_eigenmodes/       # Reusable installable Python package
+  output/                       # Generated meshes and FEM results
+pyproject.toml                  # Project metadata and dependencies
+requirements.txt                # Core Python dependencies
+README.md                       # Project overview and instructions
 ```
 
 ---
@@ -175,8 +191,9 @@ python -m chladni_eigenmodes.text_to_gmsh "HELLO" --x-scale 0.90 --underline --o
 ## Notes
 
 * Some outputs are intentionally stochastic → results vary per run
-* High-resolution outputs are not committed to keep the repo lightweight
-* The gallery contains curated examples
+* Generated outputs are excluded by default; curated exceptions live under
+  `chladni_eigenmodes/examples/`
+* The gallery contains selected, reproducible examples
 
 ---
 
