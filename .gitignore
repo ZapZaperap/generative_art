@@ -4,3 +4,4 @@ __pycache__/
 output/
 chladni_eigenmodes/particle_dynamics/overdamped/output
 *.egg-info
+AGENTS.md
