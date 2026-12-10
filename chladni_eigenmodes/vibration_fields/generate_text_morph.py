@@ -21,7 +21,12 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from chladni_eigenmodes.fem_utils import meshio_to_points_triangles  # noqa: E402
-from experiment_config import add_params_json_argument, parse_args_with_params  # noqa: E402
+from experiment_config import (  # noqa: E402
+    add_params_json_argument,
+    parameter_output_path,
+    parse_args_with_params,
+    replay_output_path,
+)
 from internal_potential.solver import (  # noqa: E402
     assemble_curve_potential,
     assemble_force,
@@ -30,7 +35,7 @@ from internal_potential.solver import (  # noqa: E402
     interpolate_potentials,
     solve_gaussian_response,
 )
-from random_shape import generate_random_shape_mesh  # noqa: E402
+from random_shape import generate_circle_mesh, generate_random_shape_mesh  # noqa: E402
 from spectral_reconstruction.stroke_utils import font_letter_outline, font_letter_region  # noqa: E402
 from vibration_fields.storage import VibrationFieldWriter  # noqa: E402
 from vibration_fields.timeline import build_text_timeline  # noqa: E402
@@ -55,6 +60,10 @@ def _parser() -> argparse.ArgumentParser:
                         help="Homogeneous membrane boundary condition")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for the FEM domain")
     parser.add_argument("--mesh-size", type=float, default=0.05, help="Gmsh characteristic mesh size")
+    parser.add_argument("--domain-shape", choices=("random", "circle"), default="random",
+                        help="FEM domain shape")
+    parser.add_argument("--circle-radius", type=float, default=1.55,
+                        help="Radius of the circular FEM domain")
     parser.add_argument("--potential-profile", choices=("outline_gaussian", "filled_plateau"), default="outline_gaussian",
                         help="Letter potential profile")
     parser.add_argument("--kappa", type=float, default=500.0, help="Letter-potential stiffness")
@@ -154,6 +163,9 @@ def _plot_letter_diagnostics(
         fontsize=14,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
+    # Replace an existing diagnostic explicitly.  This keeps reruns from
+    # leaving a stale plot when the output path is supplied by a params file.
+    output.unlink(missing_ok=True)
     figure.savefig(output, dpi=140)
     plt.close(figure)
     return output
@@ -173,17 +185,21 @@ def generate_text_field(args: argparse.Namespace) -> Path:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     run_id = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
-    output = args.output or args.output_dir / (
+    output = args.output or replay_output_path(args.params_json, ".h5") or args.output_dir / (
         f"{run_id}_vibration_field_{_slug(''.join(letters))}_"
         f"{args.potential_profile}_{args.boundary_condition}.h5"
     )
-    mesh_path = args.output_dir / f"vibration_field_{_slug(''.join(letters))}_seed{args.seed}_{args.boundary_condition}_domain.msh"
+    mesh_suffix = "domain" if args.domain_shape == "random" else "circle"
+    mesh_path = args.output_dir / f"vibration_field_{_slug(''.join(letters))}_seed{args.seed}_{args.boundary_condition}_{mesh_suffix}.msh"
     report(f"generating FEM mesh: {mesh_path}")
     step_started = time.perf_counter()
-    generate_random_shape_mesh(
-        mesh_path, outer_r_mean=1.55, outer_n_harmonics=7, outer_noise_strength=0.18,
-        with_hole=False, mesh_char_length=args.mesh_size, seed=args.seed,
-    )
+    if args.domain_shape == "circle":
+        generate_circle_mesh(mesh_path, radius=args.circle_radius, mesh_char_length=args.mesh_size)
+    else:
+        generate_random_shape_mesh(
+            mesh_path, outer_r_mean=1.55, outer_n_harmonics=7, outer_noise_strength=0.18,
+            with_hole=False, mesh_char_length=args.mesh_size, seed=args.seed,
+        )
     points, triangles = meshio_to_points_triangles(meshio.read(mesh_path))
     operators = build_operators(points, triangles, boundary_condition=args.boundary_condition)
     report(f"mesh and FEM operators ready in {time.perf_counter() - step_started:.1f}s ({len(points)} vertices, {len(triangles)} triangles)")
@@ -261,21 +277,30 @@ def generate_text_field(args: argparse.Namespace) -> Path:
                 sys.stdout.flush()
         if args.verbose and progress_is_tty:
             print(flush=True)
-    parameter_path = output.with_name(f"{output.stem}_params.json")
-    parameter_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+    parameter_path = parameter_output_path(
+        args.params_json, output.with_name(f"{output.stem}_params.json")
+    )
+    if parameter_path is not None:
+        parameter_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
     if args.plot_letter_responses:
-        plot_output = args.plot_output or output.with_name(f"{output.stem}_letter_diagnostics.png")
+        plot_output = (
+            args.plot_output
+            or replay_output_path(args.params_json, "_letter_diagnostics.png")
+            or output.with_name(f"{output.stem}_letter_diagnostics.png")
+        )
         _plot_letter_diagnostics(
             args, points, triangles, operators, unique_letters, geometries,
             potentials, force, plot_output,
         )
         report(f"saved letter diagnostics: {plot_output}")
     report(f"saved field: {output}")
-    report(f"saved parameters: {parameter_path}")
+    if parameter_path is not None:
+        report(f"saved parameters: {parameter_path}")
     report(f"total field-generation time: {time.perf_counter() - started:.1f}s")
     if not args.verbose:
         print(f"Saved {output}")
-        print(f"Saved {parameter_path}")
+        if parameter_path is not None:
+            print(f"Saved {parameter_path}")
     return output
 
 

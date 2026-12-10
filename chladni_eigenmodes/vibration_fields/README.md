@@ -59,6 +59,15 @@ python vibration_fields/generate_text_morph.py \
   --force-normalization integral --verbose
 ```
 
+The text generator uses a random solid domain by default. For a reproducible
+circular domain, use `--domain-shape circle`; its radius can be set with
+`--circle-radius` (default `1.55`):
+
+```bash
+python vibration_fields/generate_text_morph.py \
+  --text "GENERATIVE ART" --domain-shape circle --circle-radius 1.55
+```
+
 The text experiment stores a numeric letter index in
 `time/morph_parameter`: integer values are held letters and intervals between
 integers are morphs. Spaces are omitted from the sequence, so the example

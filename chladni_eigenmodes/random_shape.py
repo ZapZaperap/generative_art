@@ -229,6 +229,28 @@ def generate_random_shape_mesh(
     return mesh
 
 
+def generate_circle_mesh(output_path, radius=1.0, mesh_char_length=0.03, show_plot=False):
+    """Generate and triangulate a centered solid circular domain."""
+    gmsh.initialize()
+    try:
+        gmsh.model.add("circle")
+        occ = gmsh.model.occ
+        occ.addDisk(0.0, 0.0, 0.0, radius, radius)
+        occ.synchronize()
+
+        gmsh.option.setNumber("Mesh.CharacteristicLengthMin", mesh_char_length)
+        gmsh.option.setNumber("Mesh.CharacteristicLengthMax", mesh_char_length)
+        gmsh.model.mesh.generate(2)
+        gmsh.write(str(output_path))
+    finally:
+        gmsh.finalize()
+
+    mesh = meshio.read(output_path)
+    if show_plot:
+        plot_mesh(mesh)
+    return mesh
+
+
 def meshio_to_points_triangles(m):
     """
     Convert meshio mesh to points and triangles arrays.
