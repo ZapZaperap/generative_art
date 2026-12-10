@@ -91,6 +91,35 @@ source .venv/bin/activate
 
 The editable installation is required because the scripts import utilities from `chladni_eigenmodes/src/chladni_eigenmodes`.
 
+## Reusable vibration-field and particle-art workflow
+
+Run the following commands from the `chladni_eigenmodes/` directory after
+installing the project.
+
+The reusable field format is HDF5. A field can be either a timeline that
+morphs between letters or a fixed response generated from one internal letter
+potential. The particle simulator consumes both forms through the same
+interface:
+
+| Field | Generate | Simulate |
+| --- | --- | --- |
+| Text morph timeline | [`vibration_fields/generate_text_morph.py`](vibration_fields/generate_text_morph.py) | [`particle_dynamics/overdamped/simulate.py`](particle_dynamics/overdamped/simulate.py) |
+| Fixed letter response | [`particle_dynamics/overdamped/run_fixed_letter.py`](particle_dynamics/overdamped/run_fixed_letter.py) | `simulate.py` can reuse the generated HDF5 independently |
+
+For a text timeline, generate the field first and pass its HDF5 path to the
+particle simulator. For a fixed letter, `run_fixed_letter.py` generates a
+two-frame static HDF5 field and runs the particle simulation in one command;
+the steps can also be separated by passing that HDF5 path to `simulate.py`.
+Detailed commands and options are documented in the
+[`vibration_fields/README.md`](vibration_fields/README.md),
+[`internal_potential/README.md`](internal_potential/README.md), and
+[`particle_dynamics/overdamped/README.md`](particle_dynamics/overdamped/README.md).
+
+The curated end-to-end example is in
+[`examples/generative_art_particle_morph/`](examples/generative_art_particle_morph/).
+
+![Generative-art particle morph](examples/generative_art_particle_morph/generative_art_particle_morph.webp)
+
 ## Scripts
 
 ### 1. `random_shape.py`
@@ -131,8 +160,12 @@ the glyph outline. The second uses a signed-distance field of the filled font
 region and a smooth error-function transition, approaching `kappa` inside the
 glyph and zero outside. `sigma` is the boundary transition width; narrow
 strokes are not renormalized. Font counters and disconnected components are
-preserved. Existing single-stroke S/C experiments use a narrow buffered region
-for the filled profile.
+preserved. The complete potential-model documentation is in
+[`internal_potential/README.md`](internal_potential/README.md), while reusable
+field generation is documented in
+[`vibration_fields/README.md`](vibration_fields/README.md).
+
+### Shape evolution
 
 **Usage:**
 ```bash

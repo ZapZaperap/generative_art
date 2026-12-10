@@ -1,4 +1,4 @@
-# Internal-potential eigenmodes
+# Internal potentials and fixed-letter responses
 
 This experiment keeps the random FEM mesh fixed and modifies the Laplace
 operator with a smooth Gaussian potential around a prescribed curve:
@@ -24,6 +24,13 @@ density by default (`--force-normalization none`). Use `integral` to normalize
 the integrated force or `l2` to normalize the spatial force-density norm.
 The force vector is assembled once and reused for all frequencies and morph
 frames.
+
+This module provides the internal-potential solver and diagnostic PNG/MP4
+outputs. For a reusable HDF5 vibration field, use
+[`run_fixed_letter.py`](../particle_dynamics/overdamped/run_fixed_letter.py),
+which calls the same solver, stores two identical frames, and can run the
+particle simulation immediately. The resulting HDF5 can also be passed later
+to [`simulate.py`](../particle_dynamics/overdamped/simulate.py).
 
 Run from the repository root for a selected eigenmode:
 

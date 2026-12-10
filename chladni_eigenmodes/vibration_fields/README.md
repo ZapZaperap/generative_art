@@ -4,6 +4,20 @@ This subproject generates Gaussian-frequency-weighted vibration intensity on
 one fixed FEM mesh and stores it in HDF5. The field is independent of particle
 dynamics, so it can be reused for many simulations.
 
+There are two field-generation workflows:
+
+1. [`generate_text_morph.py`](./generate_text_morph.py) creates a timeline that
+   holds and morphs between multiple glyph potentials.
+2. [`run_fixed_letter.py`](../particle_dynamics/overdamped/run_fixed_letter.py)
+   uses the same response solver to create a two-frame static field for one
+   letter and can immediately run particles on it.
+
+Both workflows write the same reusable HDF5 field format. Once an HDF5 field
+exists, use [`simulate.py`](../particle_dynamics/overdamped/simulate.py) to
+run particles on either a fixed field or a timeline. Particle-specific
+workflow and rendering options are documented in
+[`particle_dynamics/overdamped/README.md`](../particle_dynamics/overdamped/README.md).
+
 Generate the default initial → S → hold S → C → hold C experiment with:
 
 ```bash

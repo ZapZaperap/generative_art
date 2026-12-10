@@ -42,23 +42,43 @@ python particle_dynamics/overdamped/benchmark_confinement.py \
 The optional diagnostic counts endpoint-only movements that full path checks
 would reject; it is separate from production simulation.
 
-Run both initial experiments, generating the field and reusing it for both
-particle variants:
+## Choose a vibration-field input
+
+The simulator consumes any HDF5 file written by the reusable vibration-field
+workflow. The field may contain one fixed response (stored as two identical
+frames) or a time-dependent letter morph.
+
+For a fixed internal potential, generate the field and run particles together:
 
 ```bash
-python particle_dynamics/overdamped/run_experiment.py
+python particle_dynamics/overdamped/run_fixed_letter.py \
+  --letter S --boundary-condition dirichlet --duration 24 \
+  --attraction 0.25 --kappa 500 --sigma 0.04 --omega 8
 ```
 
-Or run a different simulation against an existing field:
+For a text-morph timeline, generate the HDF5 first:
+
+```bash
+python vibration_fields/generate_text_morph.py \
+  --text "GENERATIVE ART" --boundary-condition neumann \
+  --potential-profile filled_plateau \
+  --output vibration_fields/output/generative_art.h5
+```
+
+Then run particles against either the fixed field or the timeline:
 
 ```bash
 python particle_dynamics/overdamped/simulate.py \
-  particle_dynamics/overdamped/output/vibration_field_S_to_C.h5 \
+  vibration_fields/output/generative_art.h5 \
   --n-particles 250 --mobility 1 --attraction 0.01 \
   --diffusion 0 --interaction soft_repulsion \
   --particle-radius 0.015 --repulsion-strength 1 \
   --boundary hard --dt 0.02 --output-interval 0.1
 ```
+
+`run_experiment.py` remains a compact comparison helper that generates its
+own S-to-C field and runs both interaction models. Use it for that comparison;
+use `simulate.py` when reusing a field or replaying a saved experiment.
 
 The simulation writes a `_params.json` sidecar. Pass it back with
 `--params-json PATH` (or `--json-params PATH`) to rerun the configuration;
@@ -72,19 +92,10 @@ metadata is not written during replay unless `--parameter-file` is explicitly
 supplied. Use `--trajectory-file`, `--movie-file`, or `--parameter-file` to
 override these paths.
 
-To visualize convergence from a random initial configuration toward the
-low-intensity structure of a fixed `S`, use:
-
-```bash
-python particle_dynamics/overdamped/run_fixed_letter.py \
-  --letter S --boundary-condition dirichlet --duration 24 --attraction 0.25 \
-  --kappa 500 --sigma 0.04 --omega 8 \
-  --bandwidth 1 --gamma 0.02
-```
-
-This uses the same Gaussian-response solver as the field generator, but takes a
-static shortcut: it assembles the `S` potential once, solves the 25-frequency
-response once, and stores only two identical field frames at the start and end
+The fixed-letter helper uses the same Gaussian-response solver as the field
+generator, but takes a static shortcut: it assembles the `S` potential once,
+solves the 25-frequency response once, and stores only two identical field
+frames at the start and end
 of the experiment. It then starts particles from a seeded random
 configuration, uses deterministic dynamics with soft repulsion, and enables
 trajectory trails only when `--trails` is explicitly supplied. By default the
@@ -152,11 +163,11 @@ Noise is added to the complete proposed displacement before the existing
 boundary-confinement step. The vibration-field generator is not involved in
 noise generation.
 
-Particle integration and MP4 rendering display in-place progress lines with
+Particle integration and animation rendering display in-place progress lines with
 percentage, elapsed time, and estimated remaining time.
 
 To profile only particle integration in the fixed-letter experiment, add
-`--profile` (field generation and MP4 rendering are excluded):
+`--profile` (field generation and animation rendering are excluded):
 
 ```bash
 python particle_dynamics/overdamped/run_fixed_letter.py \
@@ -169,14 +180,17 @@ with the run timestamp, such as `2026-11-22_18-29-10_overdamped_profile.txt`.
 The standalone `simulate.py` entry point accepts the same flag.
 
 The command prints progress for mesh construction, potential assembly, every
-stored vibration frame, particle integration, and MP4 rendering. Each message
+stored vibration frame, particle integration, and animation rendering. Each message
 includes elapsed time; field frames also include an estimated remaining time.
 
 The trajectory HDF5 file stores physical output times, stable particle IDs and
-positions. The MP4 uses fixed spatial limits and a single intensity range.
+positions. The renderer uses fixed spatial limits and a single intensity range
+unless `--per-frame-color-scale` is enabled. Clean WebP/APNG output can retain
+the transparent background; MP4 cannot.
 The vibration-gradient force is phenomenological; it is not a complete model
 of granular friction, vibration-dependent diffusion, or inertial bouncing.
 
-Unless overridden with `--output-dir` or `--field-output`, all files are
-written to `particle_dynamics/overdamped/output/`, independent of the current
-working directory.
+Unless overridden with an explicit output path, generated field and particle
+data are written to the relevant `output/` directory. Curated artwork and its
+reproduction parameters live under `examples/` instead; see the
+[`generative_art_particle_morph` example](../../examples/generative_art_particle_morph/).
