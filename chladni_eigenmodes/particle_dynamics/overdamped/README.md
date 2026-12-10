@@ -109,6 +109,26 @@ python particle_dynamics/overdamped/simulate.py \
   --trails --trail-duration 5 --trail-fade-power 1.5
 ```
 
+For artwork-oriented output, use `--clean`. This removes the title, axes,
+annotations, and colorbar while retaining the field, particles, and optional
+trails. Clean output uses a transparent background by default. The field
+palette is selected with `--field-colormap`, independently of the numeric
+normalization selected by `--color-scale`; `--particle-color` controls the
+particles and trails. When no movie path is supplied, clean or transparent
+output defaults to WebP; otherwise the output format is selected from the
+movie filename (`.mp4`, `.webp`, `.gif`, or `.apng`). For example:
+
+```bash
+python particle_dynamics/overdamped/simulate.py \
+  --params-json particle_dynamics/overdamped/output/noninteraction_exp_03.json \
+  --clean --field-colormap viridis --particle-color white \
+  --movie-file particle_dynamics/overdamped/output/noninteraction_exp_03_clean.webp
+```
+
+WebP is recommended for compact looping website artwork. GIF is more widely
+supported but has limited color and transparency quality; MP4 does not retain
+the transparent background.
+
 It also accepts `--noise-model {none,brownian}`,
 `--diffusion-coefficient`, and `--noise-seed`. For example, to compare
 deterministic and Brownian runs using the same precomputed field and initial

@@ -9,7 +9,7 @@ import h5py
 from matplotlib import colors
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
-from matplotlib.animation import FFMpegWriter, FuncAnimation
+from matplotlib.animation import FFMpegWriter, FuncAnimation, PillowWriter
 from matplotlib.collections import LineCollection
 import numpy as np
 
@@ -21,7 +21,9 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                  progress: bool = False, per_frame_color_scale: bool = False,
                  color_scale: str = "linear", trail_duration: float | None = None,
                  trail_alpha: float = 0.12, trail_width: float = 0.4,
-                 trail_fade_power: float = 1.0) -> Path:
+                 trail_fade_power: float = 1.0, clean: bool = False,
+                 field_colormap: str = "magma", particle_color: str = "white",
+                 transparent_background: bool | None = None) -> Path:
     if color_scale not in {"linear", "log"}:
         raise ValueError("color_scale must be 'linear' or 'log'")
     if trail_duration is not None and (trail_duration <= 0.0 or not np.isfinite(trail_duration)):
@@ -32,6 +34,16 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
         raise ValueError("trail_width must be finite and non-negative")
     if trail_fade_power <= 0.0 or not np.isfinite(trail_fade_power):
         raise ValueError("trail_fade_power must be finite and positive")
+    try:
+        color_map = plt.get_cmap(field_colormap)
+    except ValueError as error:
+        raise ValueError(f"unknown field colormap: {field_colormap}") from error
+    try:
+        particle_rgba = np.asarray(colors.to_rgba(particle_color), dtype=float)
+    except ValueError as error:
+        raise ValueError(f"invalid particle color: {particle_color}") from error
+    if transparent_background is None:
+        transparent_background = clean
 
     def make_normalization(frame_values: np.ndarray) -> colors.Normalize:
         vmax = max(float(np.max(frame_values)), np.finfo(float).eps)
@@ -60,21 +72,33 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
         ages = np.repeat(current_time - times[start + 1:frame + 1], positions.shape[1])
         fade = np.clip(1.0 - ages / trail_duration, 0.0, 1.0) ** trail_fade_power
         trail_colors = np.ones((len(segments), 4), dtype=float)
+        trail_colors[:, :3] = particle_rgba[:3]
         trail_colors[:, 3] = trail_alpha * fade
         return list(segments), trail_colors
 
     output_path = Path(output_path)
+    output_suffix = output_path.suffix.lower()
+    if output_suffix == ".mp4":
+        writer = FFMpegWriter(fps=fps)
+    elif output_suffix in {".apng", ".gif", ".webp"}:
+        writer = PillowWriter(fps=fps)
+    else:
+        raise ValueError("movie output must use .mp4, .apng, .gif, or .webp")
+    if transparent_background and output_suffix == ".mp4":
+        raise ValueError("transparent animation output requires .apng, .gif, or .webp")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with h5py.File(trajectory_path, "r") as trajectory_file, VibrationField(field_path) as field:
         times = np.asarray(trajectory_file["time/values"])
         positions = np.asarray(trajectory_file["particles/positions"])
         triangulation = mtri.Triangulation(field.points[:, 0], field.points[:, 1], field.triangles)
         values = np.asarray(field.intensity)
-        color_map = plt.get_cmap("magma")
         normalization = make_normalization(values)
         figure, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
+        if transparent_background:
+            figure.patch.set_alpha(0.0)
+            axis.set_facecolor((0.0, 0.0, 0.0, 0.0))
         colorbar = None
-        if not plain_background:
+        if not plain_background and not clean:
             colorbar = figure.colorbar(
                 plt.cm.ScalarMappable(norm=normalization, cmap=color_map),
                 ax=axis,
@@ -91,6 +115,8 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
             axis.set_xlim(*x_limits)
             axis.set_ylim(*y_limits)
             axis.set_axis_off()
+            if transparent_background:
+                axis.set_facecolor((0.0, 0.0, 0.0, 0.0))
 
         if static_scene:
             if not plain_background:
@@ -103,7 +129,7 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                 axis.add_collection(trail_artist)
             particle_artist = axis.scatter(
                 positions[0, :, 0], positions[0, :, 1],
-                s=10, c="white", edgecolors="none",
+                s=10, c=particle_color, edgecolors="none",
             )
             configure_axis()
 
@@ -120,7 +146,7 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                     segments, trail_colors = trail_geometry(positions, times, frame)
                     trail_artist.set_segments(segments)
                     trail_artist.set_color(
-                        (1.0, 1.0, 1.0, trail_alpha) if trail_colors is None else trail_colors
+                        (*particle_rgba[:3], trail_alpha) if trail_colors is None else trail_colors
                     )
                 particle_artist.set_offsets(positions[frame])
             else:
@@ -134,29 +160,35 @@ def render_movie(field_path: str | Path, trajectory_path: str | Path, output_pat
                     segments, trail_colors = trail_geometry(positions, times, frame)
                     axis.add_collection(LineCollection(
                         segments,
-                        colors=(1.0, 1.0, 1.0, trail_alpha) if trail_colors is None else trail_colors,
+                        colors=(*particle_rgba[:3], trail_alpha) if trail_colors is None else trail_colors,
                         linewidths=trail_width,
                     ))
                 axis.scatter(
                     positions[frame, :, 0], positions[frame, :, 1],
-                    s=10, c="white", edgecolors="none",
+                    s=10, c=particle_color, edgecolors="none",
                 )
                 configure_axis()
-            axis.set_title(f"t = {times[frame]:.2f}")
+            if not clean:
+                axis.set_title(f"t = {times[frame]:.2f}")
             if progress and (frame == 0 or (frame + 1) % progress_step == 0 or frame == len(times) - 1):
                 completed = frame + 1
                 fraction = completed / len(times)
                 elapsed = time.perf_counter() - started
                 eta = elapsed * (1.0 - fraction) / fraction if fraction > 0 else 0.0
                 message = (
-                    f"\rRendering MP4: {fraction * 100:6.2f}% "
+                    f"\rRendering {output_suffix[1:].upper()}: {fraction * 100:6.2f}% "
                     f"({completed}/{len(times)} frames, "
                     f"{elapsed:.1f}s elapsed, ETA {eta:.1f}s)"
                 )
                 print(message.ljust(90), end="", flush=True)
 
         animation = FuncAnimation(figure, draw, frames=len(times), blit=False)
-        animation.save(output_path, writer=FFMpegWriter(fps=fps), dpi=140)
+        animation.save(
+            output_path,
+            writer=writer,
+            dpi=140,
+            savefig_kwargs={"transparent": transparent_background},
+        )
         plt.close(figure)
         if progress:
             print(flush=True)

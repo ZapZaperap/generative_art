@@ -63,6 +63,14 @@ def main() -> None:
     parser.add_argument("--parameter-file", type=Path, default=None,
                         help="Parameter JSON output path; defaults to a timestamped path")
     parser.add_argument("--plain-background", action="store_true", help="Omit the vibration-field background")
+    parser.add_argument("--clean", action=argparse.BooleanOptionalAction, default=False,
+                        help="Render artwork without titles, axes, annotations, or colorbars")
+    parser.add_argument("--field-colormap", default="magma",
+                        help="Matplotlib colormap for the vibration-field background")
+    parser.add_argument("--particle-color", default="white",
+                        help="Matplotlib color for particles and trails")
+    parser.add_argument("--transparent-background", action=argparse.BooleanOptionalAction, default=None,
+                        help="Use a transparent figure background; implied by --clean")
     parser.add_argument("--per-frame-color-scale", action=argparse.BooleanOptionalAction, default=False,
                         help="Scale the vibration-field colorbar independently for each animation frame")
     parser.add_argument("--color-scale", choices=("linear", "log"), default="linear",
@@ -119,10 +127,11 @@ def main() -> None:
         print(f"Saved profile report: {report_path}")
     else:
         trajectory = simulate(*simulation_args, progress=True)
+    default_movie_suffix = ".webp" if args.clean or args.transparent_background else ".mp4"
     movie_path = (
         args.movie_file
-        or replay_output_path(args.params_json, ".mp4")
-        or args.output_dir / f"{stem}.mp4"
+        or replay_output_path(args.params_json, default_movie_suffix)
+        or args.output_dir / f"{stem}{default_movie_suffix}"
     )
     movie = render_movie(args.field, trajectory, movie_path,
                          fps=args.fps, plain_background=args.plain_background,
@@ -132,7 +141,11 @@ def main() -> None:
                          trail_duration=args.trail_duration,
                          trail_alpha=args.trail_alpha,
                          trail_width=args.trail_width,
-                         trail_fade_power=args.trail_fade_power)
+                         trail_fade_power=args.trail_fade_power,
+                         clean=args.clean,
+                         field_colormap=args.field_colormap,
+                         particle_color=args.particle_color,
+                         transparent_background=args.transparent_background)
     parameter_path = parameter_output_path(
         args.params_json,
         args.output_dir / f"{stem}_params.json",
